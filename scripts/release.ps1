@@ -17,7 +17,7 @@ param(
     [string]$Repo = "whileAI/DoAgent",
     [switch]$NoBuild   # reuse dist\v<version> as it is, so the published APK is exactly the one you installed
 )
-$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Continue"   # native tools (gradle, git) write warnings to stderr; failures are checked explicitly
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location $root
 
@@ -106,18 +106,28 @@ if ($Publish) {
         if (-not $r.IsSuccessStatusCode) { throw "Upload failed for $($f.Name): $($r.StatusCode)" }
         Write-Host "Uploaded $($f.Name)"
     }
-    # The same files go to the package registry: the app downloads from there because release
-    # download links sit behind a browser challenge while /api/packages is open to apps.
-    $owner = $Repo.Split("/")[0]
-    foreach ($f in Get-ChildItem $dist -File) {
-        $url = "$Server/api/packages/$owner/generic/doagent/$name/$([uri]::EscapeDataString($f.Name))"
-        [void]$http.DeleteAsync($url).Result
-        $stream = [IO.File]::OpenRead($f.FullName)
-        $r = $http.PutAsync($url, (New-Object System.Net.Http.StreamContent($stream))).Result
-        $stream.Dispose()
-        if (-not $r.IsSuccessStatusCode) { throw "Package upload failed for $($f.Name): $($r.StatusCode)" }
-        Write-Host "Package $($f.Name)"
-    }
     $p = $null; $cred = $null
+
+    # The app downloads updates through /api/v1/repos/<repo>/raw/..., because release download links sit
+    # behind a browser challenge. The files live on a dedicated "updates" branch (v<version>/...).
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) "doagent-updates"
+    if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
+    $remote = "$Server/$Repo.git"
+    $env:GIT_TERMINAL_PROMPT = "0"
+    $hasBranch = (git ls-remote --heads $remote updates) -ne $null
+    if ($hasBranch) { git clone -q --branch updates --single-branch $remote $tmp }
+    else {
+        git clone -q $remote $tmp
+        Push-Location $tmp; git checkout -q --orphan updates; git rm -rf -q . 2>$null; Pop-Location
+    }
+    New-Item -ItemType Directory -Force "$tmp\v$name" | Out-Null
+    Copy-Item "$dist\*" "$tmp\v$name\" -Force
+    Push-Location $tmp
+    git config user.name "whileAI"; git config user.email "whileAI@users.noreply.git.whiledo.xyz"
+    git add -A
+    git commit -q -m "Update files for v$name"
+    git push -q origin updates
+    Pop-Location
+    Write-Host "Update files pushed to branch updates (v$name)"
     Write-Host "Release v$name published."
 }

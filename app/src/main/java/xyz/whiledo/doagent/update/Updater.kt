@@ -74,15 +74,14 @@ object Updater {
             val api = "${s.updateBase.trimEnd('/')}/api/v1/repos/${s.updateRepo}/releases/latest"
             val rel = Store.jsonCodec.parseToJsonElement(getText(api)) as kotlinx.serialization.json.JsonObject
             val tag = (rel["tag_name"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: ""
-            // Release download links sit behind a browser challenge. The same files are published in the
-            // Git server's package registry under /api/packages, which is reachable by apps.
+            // Release download links sit behind a browser challenge. The same files live on the "updates"
+            // branch (v<version>/...) and are read through the repository API, which apps can reach.
             val version = tag.removePrefix("v")
-            val owner = s.updateRepo.substringBefore('/')
-            val pkgBase = "${s.updateBase.trimEnd('/')}/api/packages/$owner/generic/doagent/$version/"
-            val m = Store.jsonCodec.decodeFromString<UpdateManifest>(getText(pkgBase + "update.json"))
+            fun rawUrl(file: String) = "${s.updateBase.trimEnd('/')}/api/v1/repos/${s.updateRepo}/raw/v$version/$file?ref=updates"
+            val m = Store.jsonCodec.decodeFromString<UpdateManifest>(getText(rawUrl("update.json")))
             val assets = buildMap {
-                put(m.apk.name, pkgBase + m.apk.name)
-                m.patches.forEach { put(it.name, pkgBase + it.name) }
+                put(m.apk.name, rawUrl(m.apk.name))
+                m.patches.forEach { put(it.name, rawUrl(it.name)) }
             }
             Store.update { it.copy(lastUpdateCheck = System.currentTimeMillis()) }
             if (m.versionCode <= BuildConfig.VERSION_CODE) {
