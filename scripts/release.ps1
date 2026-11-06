@@ -82,10 +82,20 @@ if ($Publish) {
     $http.DefaultRequestHeaders.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue("Basic", [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("${u}:$p")))
     $http.Timeout = [TimeSpan]::FromMinutes(10)
     $api = "$Server/api/v1/repos/$Repo"
-    $body = @{ tag_name = "v$name"; name = "DoAgent $name"; body = $(if ($Notes) { $Notes } else { "DoAgent $name" }); draft = $false; prerelease = $false } | ConvertTo-Json
+    $notesText = if ($Notes) { $Notes } else { "DoAgent $name" }
+    $body = @{ tag_name = "v$name"; target_commitish = "main"; name = "DoAgent $name"; body = $notesText; draft = $false; prerelease = $false } | ConvertTo-Json
     $resp = $http.PostAsync("$api/releases", (New-Object System.Net.Http.StringContent($body, [Text.Encoding]::UTF8, "application/json"))).Result
     $text = $resp.Content.ReadAsStringAsync().Result
-    if (-not $resp.IsSuccessStatusCode) { throw "Create release failed: $($resp.StatusCode)" }
+    if (-not $resp.IsSuccessStatusCode) {
+        # the release for this tag may already exist: reuse it and refresh its text
+        $resp = $http.GetAsync("$api/releases/tags/v$name").Result
+        $text = $resp.Content.ReadAsStringAsync().Result
+        if (-not $resp.IsSuccessStatusCode) { throw "Create release failed: $($resp.StatusCode)" }
+        $existingId = ($text | ConvertFrom-Json).id
+        $patchReq = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::new("PATCH"), "$api/releases/$existingId")
+        $patchReq.Content = New-Object System.Net.Http.StringContent((@{ name = "DoAgent $name"; body = $notesText } | ConvertTo-Json), [Text.Encoding]::UTF8, "application/json")
+        [void]$http.SendAsync($patchReq).Result
+    }
     $id = ($text | ConvertFrom-Json).id
     foreach ($f in Get-ChildItem $dist -File) {
         $form = New-Object System.Net.Http.MultipartFormDataContent
@@ -95,6 +105,18 @@ if ($Publish) {
         $stream.Dispose()
         if (-not $r.IsSuccessStatusCode) { throw "Upload failed for $($f.Name): $($r.StatusCode)" }
         Write-Host "Uploaded $($f.Name)"
+    }
+    # The same files go to the package registry: the app downloads from there because release
+    # download links sit behind a browser challenge while /api/packages is open to apps.
+    $owner = $Repo.Split("/")[0]
+    foreach ($f in Get-ChildItem $dist -File) {
+        $url = "$Server/api/packages/$owner/generic/doagent/$name/$([uri]::EscapeDataString($f.Name))"
+        [void]$http.DeleteAsync($url).Result
+        $stream = [IO.File]::OpenRead($f.FullName)
+        $r = $http.PutAsync($url, (New-Object System.Net.Http.StreamContent($stream))).Result
+        $stream.Dispose()
+        if (-not $r.IsSuccessStatusCode) { throw "Package upload failed for $($f.Name): $($r.StatusCode)" }
+        Write-Host "Package $($f.Name)"
     }
     $p = $null; $cred = $null
     Write-Host "Release v$name published."

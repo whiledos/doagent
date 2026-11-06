@@ -74,14 +74,16 @@ object Updater {
             val api = "${s.updateBase.trimEnd('/')}/api/v1/repos/${s.updateRepo}/releases/latest"
             val rel = Store.jsonCodec.parseToJsonElement(getText(api)) as kotlinx.serialization.json.JsonObject
             val tag = (rel["tag_name"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: ""
-            val assets = (rel["assets"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull {
-                val o = it as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
-                val n = (o["name"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: return@mapNotNull null
-                val u = (o["browser_download_url"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: return@mapNotNull null
-                n to u
-            }.toMap()
-            val manifestUrl = assets["update.json"] ?: throw IllegalStateException("Release has no update.json")
-            val m = Store.jsonCodec.decodeFromString<UpdateManifest>(getText(manifestUrl))
+            // Release download links sit behind a browser challenge. The same files are published in the
+            // Git server's package registry under /api/packages, which is reachable by apps.
+            val version = tag.removePrefix("v")
+            val owner = s.updateRepo.substringBefore('/')
+            val pkgBase = "${s.updateBase.trimEnd('/')}/api/packages/$owner/generic/doagent/$version/"
+            val m = Store.jsonCodec.decodeFromString<UpdateManifest>(getText(pkgBase + "update.json"))
+            val assets = buildMap {
+                put(m.apk.name, pkgBase + m.apk.name)
+                m.patches.forEach { put(it.name, pkgBase + it.name) }
+            }
             Store.update { it.copy(lastUpdateCheck = System.currentTimeMillis()) }
             if (m.versionCode <= BuildConfig.VERSION_CODE) {
                 _offer.value = null
