@@ -1,0 +1,3 @@
+[submodule "do-design"]
+	path = do-design
+	url = https://git.whiledo.xyz/whileAI/do-design.git

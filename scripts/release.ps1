@@ -1,0 +1,101 @@
+<#
+.SYNOPSIS
+  Builds a signed release, creates patches from earlier APKs and writes update.json.
+  With -Publish it also creates the release on the Git server and uploads every file.
+
+.EXAMPLE
+  .\scripts\release.ps1 -From C:\old\DoAgent-0.1.0.apk -Publish -Notes "Faster model picker"
+
+Signing: set DOAGENT_KEYSTORE (path to the .jks) and DOAGENT_KEYSTORE_PASSWORD in your user environment.
+Publishing: uses the credential Git already stores for the server (Git Credential Manager). Nothing is printed.
+#>
+param(
+    [string[]]$From = @(),
+    [switch]$Publish,
+    [string]$Notes = "",
+    [string]$Server = "https://git.whiledo.xyz",
+    [string]$Repo = "whileAI/DoAgent",
+    [switch]$NoBuild   # reuse dist\v<version> as it is, so the published APK is exactly the one you installed
+)
+$ErrorActionPreference = "Stop"
+$root = Split-Path $PSScriptRoot -Parent
+Set-Location $root
+
+$gradle = Get-Content "$root\app\build.gradle.kts" -Raw
+$code = [int]([regex]::Match($gradle, 'versionCode\s*=\s*(\d+)').Groups[1].Value)
+$name = [regex]::Match($gradle, 'versionName\s*=\s*"([^"]+)"').Groups[1].Value
+Write-Host "Building DoAgent $name ($code)"
+
+if (-not $env:JAVA_HOME) { $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr" }
+$env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
+if (-not $env:DOAGENT_KEYSTORE) { $env:DOAGENT_KEYSTORE = [Environment]::GetEnvironmentVariable("DOAGENT_KEYSTORE", "User") }
+if (-not $env:DOAGENT_KEYSTORE_PASSWORD) { $env:DOAGENT_KEYSTORE_PASSWORD = [Environment]::GetEnvironmentVariable("DOAGENT_KEYSTORE_PASSWORD", "User") }
+if (-not $env:DOAGENT_KEYSTORE_PASSWORD) { throw "DOAGENT_KEYSTORE_PASSWORD is not set; the APK would be unsigned." }
+
+if (-not $NoBuild) {
+    & "$root\gradlew.bat" --no-daemon -q :app:assembleRelease
+    if ($LASTEXITCODE -ne 0) { throw "Gradle build failed" }
+}
+
+$dist = Join-Path $root "dist\v$name"
+New-Item -ItemType Directory -Force $dist | Out-Null
+$apkName = "DoAgent-$name.apk"
+if (-not $NoBuild) { Copy-Item "$root\app\build\outputs\apk\release\app-release.apk" "$dist\$apkName" -Force }
+function Sha($p) { (Get-FileHash $p -Algorithm SHA256).Hash.ToLower() }
+
+$sdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { "$env:LOCALAPPDATA\Android\Sdk" }
+$aapt2 = Get-ChildItem "$sdk\build-tools" -Recurse -Filter aapt2.exe | Sort-Object FullName -Descending | Select-Object -First 1
+
+$patches = @()
+foreach ($old in $From) {
+    $badging = & $aapt2.FullName dump badging $old | Out-String
+    $fromCode = [int]([regex]::Match($badging, "versionCode='(\d+)'").Groups[1].Value)
+    if ($fromCode -eq $code) { continue }
+    $patchName = "DoAgent-$fromCode-to-$code.patch"
+    & "$root\gradlew.bat" --no-daemon -q -p "$root\tools\patcher" run --args="`"$old`" `"$dist\$apkName`" `"$dist\$patchName`""
+    if ($LASTEXITCODE -ne 0) { throw "Patch generation failed for $old" }
+    $patches += [ordered]@{ from = $fromCode; name = $patchName; size = (Get-Item "$dist\$patchName").Length; sha256 = (Sha "$dist\$patchName") }
+}
+
+$manifest = [ordered]@{
+    versionCode = $code
+    versionName = $name
+    notes       = $Notes
+    apk         = [ordered]@{ name = $apkName; size = (Get-Item "$dist\$apkName").Length; sha256 = (Sha "$dist\$apkName") }
+    patches     = @($patches)
+}
+$json = $manifest | ConvertTo-Json -Depth 6
+[IO.File]::WriteAllText("$dist\update.json", $json, (New-Object Text.UTF8Encoding($false)))
+Write-Host "Wrote $dist"
+
+if ($Publish) {
+    Add-Type -AssemblyName System.Net.Http
+    $inFile = [IO.Path]::GetTempFileName()
+    [IO.File]::WriteAllText($inFile, "protocol=https`nhost=$(([uri]$Server).Host)`n`n", (New-Object Text.UTF8Encoding($false)))
+    $env:GIT_TERMINAL_PROMPT = "0"
+    $cred = cmd /c "git credential fill < `"$inFile`" 2>nul"
+    Remove-Item $inFile -Force
+    $u = ($cred | Where-Object { $_ -like "username=*" }) -replace "^username=", ""
+    $p = ($cred | Where-Object { $_ -like "password=*" }) -replace "^password=", ""
+    if (-not $u -or -not $p) { throw "No stored Git credential for $Server" }
+    $http = New-Object System.Net.Http.HttpClient
+    $http.DefaultRequestHeaders.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue("Basic", [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("${u}:$p")))
+    $http.Timeout = [TimeSpan]::FromMinutes(10)
+    $api = "$Server/api/v1/repos/$Repo"
+    $body = @{ tag_name = "v$name"; name = "DoAgent $name"; body = $(if ($Notes) { $Notes } else { "DoAgent $name" }); draft = $false; prerelease = $false } | ConvertTo-Json
+    $resp = $http.PostAsync("$api/releases", (New-Object System.Net.Http.StringContent($body, [Text.Encoding]::UTF8, "application/json"))).Result
+    $text = $resp.Content.ReadAsStringAsync().Result
+    if (-not $resp.IsSuccessStatusCode) { throw "Create release failed: $($resp.StatusCode)" }
+    $id = ($text | ConvertFrom-Json).id
+    foreach ($f in Get-ChildItem $dist -File) {
+        $form = New-Object System.Net.Http.MultipartFormDataContent
+        $stream = [IO.File]::OpenRead($f.FullName)
+        $form.Add((New-Object System.Net.Http.StreamContent($stream)), "attachment", $f.Name)
+        $r = $http.PostAsync("$api/releases/$id/assets?name=$([uri]::EscapeDataString($f.Name))", $form).Result
+        $stream.Dispose()
+        if (-not $r.IsSuccessStatusCode) { throw "Upload failed for $($f.Name): $($r.StatusCode)" }
+        Write-Host "Uploaded $($f.Name)"
+    }
+    $p = $null; $cred = $null
+    Write-Host "Release v$name published."
+}
