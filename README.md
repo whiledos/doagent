@@ -58,10 +58,13 @@ encrypted with the Android Keystore, and the first host key a machine shows is p
 
 ## Updates and patches
 
-Releases contain the full APK, an `update.json` manifest and, when possible, a patch from the previous
-version (`DoAgent-<from>-to-<to>.patch`, BSDIFF40). The app compares its version code with `update.json`,
-downloads the matching patch, rebuilds the new APK from the installed one, checks the SHA-256 and hands it to
-Android's package installer. If no matching patch exists it downloads the full APK.
+Releases contain the full APK, an `update.json` manifest and, when possible, patches from earlier
+versions (`DoAgent-<from>-to-<to>.patch`, BSDIFF40). The app reads the latest release from the Git API,
+fetches `update.json`, downloads the matching patch, rebuilds the new APK from the installed one, checks the
+SHA-256 and hands it to Android's package installer. If no matching patch exists it downloads the full APK.
+
+Release download links are behind a browser challenge on my server, so the same files are also committed to
+the `updates` branch (`v<version>/...`) and the app reads them through `/api/v1/repos/<repo>/raw/...`.
 
 Make a release (signing key and password come from the environment, see below):
 
