@@ -1,0 +1,24 @@
+{
+    "versionCode":  3,
+    "versionName":  "0.1.2",
+    "notes":  "First stable build. Updates are fetched from the Git server through its API and use a small binary patch against the installed APK when one exists.",
+    "apk":  {
+                "name":  "DoAgent-0.1.2.apk",
+                "size":  3173735,
+                "sha256":  "4788c50966bda16b0facb69fce37a5cb50440f07a4858b85dcbaf57982ad8f9e"
+            },
+    "patches":  [
+                    {
+                        "from":  1,
+                        "name":  "DoAgent-1-to-3.patch",
+                        "size":  153240,
+                        "sha256":  "418c33353dd3c786d2eab2e2d55da61d5ad6173bcb5f44787869da8a35fa33bf"
+                    },
+                    {
+                        "from":  2,
+                        "name":  "DoAgent-2-to-3.patch",
+                        "size":  85857,
+                        "sha256":  "3659cd41c6df3f15e0e55f3d50b9f2496a5a35e769e9a94fdcff33d8f6651b1c"
+                    }
+                ]
+}
