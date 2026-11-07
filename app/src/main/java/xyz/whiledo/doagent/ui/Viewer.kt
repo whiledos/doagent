@@ -127,7 +127,7 @@ private fun ViewerFrame(path: String, onClose: () -> Unit, extra: @Composable an
     }
 }
 
-private fun decode(bytes: ByteArray, maxDim: Int = 2400): Bitmap? {
+internal fun decode(bytes: ByteArray, maxDim: Int = 2400): Bitmap? {
     val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
     var sample = 1

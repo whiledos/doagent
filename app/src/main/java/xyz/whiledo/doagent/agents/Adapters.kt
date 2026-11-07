@@ -190,9 +190,18 @@ object CodexAdapter : AgentAdapter {
                         }
                     }
                     "file_change" -> if (done) {
-                        val paths = it["changes"].arr()?.mapNotNull { c -> c.obj()?.let { co -> (co.s("kind") ?: "edit") + " " + (co.s("path") ?: "") } }?.joinToString(", ") ?: "files"
-                        out += AgentEvent.ToolStart(id, "Edit", paths, paths)
+                        val ch = it["changes"].arr().orEmpty()
+                        val paths = ch.mapNotNull { c -> c.obj()?.let { co -> (co.s("kind") ?: "edit") + " " + (co.s("path") ?: "") } }.joinToString(", ").ifBlank { "files" }
+                        out += AgentEvent.ToolStart(id, "Edit", paths, JsonObject(mapOf("changes" to JsonArray(ch))).toString())
                         out += AgentEvent.ToolEnd(id, "", it.s("status") == "failed")
+                    }
+                    "todo_list" -> {
+                        val todos = it["items"].arr().orEmpty().mapNotNull { td ->
+                            val to = td.obj() ?: return@mapNotNull null
+                            JsonObject(mapOf("content" to JsonPrimitive(to.s("text") ?: ""), "status" to JsonPrimitive(if (to.b("completed") == true) "completed" else "pending")))
+                        }
+                        out += AgentEvent.ToolStart(id, "TodoWrite", "plan", JsonObject(mapOf("todos" to JsonArray(todos))).toString())
+                        if (done) out += AgentEvent.ToolEnd(id, "", false)
                     }
                     "mcp_tool_call" -> {
                         val n = (it.s("server") ?: "mcp") + "." + (it.s("tool") ?: "tool")

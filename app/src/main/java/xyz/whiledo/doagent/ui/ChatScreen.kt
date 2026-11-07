@@ -118,6 +118,8 @@ fun ChatScreen() {
     }
     val modeLabel = modes.firstOrNull { it.first == conv.mode }?.second ?: "Ask first"
     val agentLimits = limits[conv.agentId].orEmpty()
+    val lastPlanId = conv.messages.lastOrNull { it.tool?.name?.equals("todowrite", true) == true }?.id
+    val workdirPath = ws?.path ?: "~"
 
     LaunchedEffect(conv.agentId) { LimitsRepo.refresh(conv.agentId) }
 
@@ -175,7 +177,9 @@ fun ChatScreen() {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (conv.messages.isEmpty()) EmptyChat(agent.name) { input = it }
             else LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(conv.messages, key = { it.id }) { m -> MessageView(m, agent.name) { viewing = it } }
+                items(conv.messages, key = { it.id }) { m -> MessageView(m, agent.name, lastPlanId, workdirPath) { viewing = it } }
+                val changes = if (st.running) emptyList() else changesSince(conv.messages)
+                if (changes.isNotEmpty()) item("changes") { ChangesSummary(changes, workdirPath) { viewing = it } }
                 if (st.running) item("working") {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         DoSpinner(size = 16.dp)
@@ -253,7 +257,7 @@ private fun toolIcon(name: String): ImageVector = when (name.lowercase()) {
 }
 
 @Composable
-private fun MessageView(m: ChatMessage, agentName: String, onOpenFile: (String) -> Unit) {
+private fun MessageView(m: ChatMessage, agentName: String, latestPlanId: String?, workdir: String, onOpenFile: (String) -> Unit) {
     val c = DoTheme.colors
     when (m.role) {
         "user" -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -274,7 +278,7 @@ private fun MessageView(m: ChatMessage, agentName: String, onOpenFile: (String) 
             }
             Markdown(m.text)
         }
-        "tool" -> m.tool?.let { ToolCard(it) }
+        "tool" -> m.tool?.let { ToolMessage(it, m.id, latestPlanId, workdir, onOpenFile) }
         "approval" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             m.denials.forEachIndexed { i, d ->
                 if (!d.handled) DoInfoBar(

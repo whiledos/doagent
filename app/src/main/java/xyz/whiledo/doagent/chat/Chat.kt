@@ -210,6 +210,7 @@ object Chat {
                 openText = null
                 val exists = _state.value.conv.messages.any { it.tool?.id == e.id }
                 if (!exists) add(ChatMessage(id(), "tool", tool = ToolCall(e.id, e.name, e.summary, e.input)))
+                else editMessages { l -> l.map { if (it.tool?.id == e.id) it.copy(tool = it.tool.copy(summary = e.summary, input = e.input)) else it } }
             }
             is AgentEvent.ToolEnd -> {
                 val found = _state.value.conv.messages.any { it.tool?.id == e.id }
