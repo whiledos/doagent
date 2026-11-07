@@ -331,7 +331,8 @@ class PtySession(private val command: String?) {
                 if (n < 0) break
                 term.feed(String(buf, 0, n, Charsets.UTF_8))
                 val now = System.currentTimeMillis()
-                if (now - lastPush > 40) { _lines.value = term.snapshot(); lastPush = now }
+                // show output at once when the stream goes quiet, throttle only while data keeps pouring in
+                if (ins.available() == 0 || now - lastPush > 40) { _lines.value = term.snapshot(); lastPush = now }
             }
             _lines.value = term.snapshot()
         } catch (e: CancellationException) {
@@ -360,7 +361,8 @@ class PtySession(private val command: String?) {
                 if (n < 0) break
                 term.feed(String(buf, 0, n, Charsets.UTF_8))
                 val now = System.currentTimeMillis()
-                if (now - lastPush > 40) { _lines.value = term.snapshot(); lastPush = now }
+                // show output at once when the stream goes quiet, throttle only while data keeps pouring in
+                if (ins.available() == 0 || now - lastPush > 40) { _lines.value = term.snapshot(); lastPush = now }
             }
             _lines.value = term.snapshot()
         } catch (e: Exception) {
