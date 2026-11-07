@@ -1,0 +1,24 @@
+{
+    "versionCode":  7,
+    "versionName":  "0.3.1",
+    "notes":  "Built-in video and audio player, SVG viewer with preview, dark or light background and source view.",
+    "apk":  {
+                "name":  "DoAgent-0.3.1.apk",
+                "size":  3552079,
+                "sha256":  "3215ef46455bc327536fffae0a0b14ade709d39a322c2247ffdcd719e69084bc"
+            },
+    "patches":  [
+                    {
+                        "from":  6,
+                        "name":  "DoAgent-6-to-7.patch",
+                        "size":  742170,
+                        "sha256":  "84cc61faa6452145cf1fee4f396680114374560276b07bcdc4335a747033d643"
+                    },
+                    {
+                        "from":  5,
+                        "name":  "DoAgent-5-to-7.patch",
+                        "size":  780899,
+                        "sha256":  "175c8d367dd615eee210b8f95e5dd8f27463ea3cd3e00119a8a70642f294791f"
+                    }
+                ]
+}
