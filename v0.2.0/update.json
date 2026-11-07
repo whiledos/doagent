@@ -1,0 +1,18 @@
+{
+    "versionCode":  4,
+    "versionName":  "0.2.0",
+    "notes":  "Built-in Linux terminal (proot + Alpine, no Termux needed), file import and export, viewers for images, PDF and archives, attachments in requests, share to DoAgent. Note: this version targets Android API 28 so the Linux guest can run, so update it by installing over the old version.",
+    "apk":  {
+                "name":  "DoAgent-0.2.0.apk",
+                "size":  3495911,
+                "sha256":  "75310fc9c197c91881e57e103b7e30cd77ea8ca37df1bbf01d3ca38192557033"
+            },
+    "patches":  [
+                    {
+                        "from":  3,
+                        "name":  "DoAgent-3-to-4.patch",
+                        "size":  1223046,
+                        "sha256":  "db09b50fef4fc663d0e70cba73c3faae0290c4ccfc6745deea741a09d11859c8"
+                    }
+                ]
+}
