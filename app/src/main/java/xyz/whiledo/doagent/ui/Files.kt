@@ -16,6 +16,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.CreateNewFolder
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.UploadFile
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.MoreVert
@@ -76,8 +81,26 @@ fun FilesScreen() {
         runCatching { Remote.list(path) }.onSuccess { entries = it }.onFailure { error = it.message ?: "Couldn't read this folder" }
     }
 
+    val ctx = LocalContext.current
+    var importing by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var exportPath by remember { mutableStateOf<String?>(null) }
+    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val p = exportPath
+        if (uri != null && p != null) scope.launch {
+            val r = runCatching { ctx.contentResolver.openOutputStream(uri)?.use { Remote.download(p, it) } }
+            notice = if (r.isSuccess) true to "Saved ${p.substringAfterLast('/')} to your phone" else false to (r.exceptionOrNull()?.message ?: "Couldn't save")
+        }
+    }
+    val pickFiles = rememberPicker { files ->
+        scope.launch {
+            importing = true; notice = null
+            notice = runCatching { val r = importFiles(ctx, files, path); true to "Imported ${r.size} file(s) into $path" }.getOrElse { false to (it.message ?: "Import failed") }
+            importing = false; reload++
+        }
+    }
     if (editing != null) {
-        FileEditor(editing!!, onClose = { editing = null; reload++ })
+        FileViewer(editing!!, onClose = { editing = null; reload++ }, onOpenFolder = { path = it; editing = null })
         return
     }
     val parent = path.trimEnd('/').substringBeforeLast('/', "").let { if (it.isEmpty() && path.startsWith("/")) "/" else it }
@@ -85,6 +108,7 @@ fun FilesScreen() {
 
     Column(Modifier.fillMaxSize().background(c.background)) {
         DoTopBar("Files", subtitle = path, actions = {
+            DoIconButton(Icons.Outlined.UploadFile, pickFiles, tint = c.accent)
             DoIconButton(Icons.Outlined.NoteAdd, { dialog = "file" })
             DoIconButton(Icons.Outlined.CreateNewFolder, { dialog = "folder" })
             DoIconButton(Icons.Outlined.Refresh, { reload++ })
@@ -93,6 +117,8 @@ fun FilesScreen() {
             DoIconButton(Icons.Outlined.ArrowUpward, { path = parent.ifBlank { "~" } }, enabled = path != "/" && path != "~")
             DoText(path, style = DoTheme.type.monoSmall, color = c.textSecondary, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
+        if (importing) xyz.whiledo.dodesign.components.DoProgress(null)
+        notice?.let { (ok, msg) -> Box(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) { DoInfoBar(msg, kind = if (ok) DoInfoKind.Success else DoInfoKind.Error, onClose = { notice = null }) } }
         val list = entries
         when {
             error != null -> Box(Modifier.padding(16.dp)) { DoInfoBar("Can't open this folder", message = error, kind = DoInfoKind.Error) }
@@ -110,6 +136,7 @@ fun FilesScreen() {
                             trailing = { DoIconButton(Icons.Outlined.MoreVert, { menuFor = full }, size = 32.dp) },
                         )
                         DoMenu(menuFor == full, { menuFor = null }) {
+                            if (!e.isDir) DoMenuItem("Save to phone", { menuFor = null; exportPath = full; exporter.launch(e.name) }, Icons.Outlined.Download)
                             DoMenuItem("Delete", { menuFor = null; scope.launch { Remote.remove(full); reload++ } }, Icons.Outlined.Delete, danger = true)
                         }
                     }

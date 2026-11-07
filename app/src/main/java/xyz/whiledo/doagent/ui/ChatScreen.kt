@@ -20,6 +20,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.FolderZip
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.withContext
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Check
@@ -102,6 +108,9 @@ fun ChatScreen() {
     val agent = Registry.find(conv.agentId, settings) ?: Registry.builtin.first()
     val ws = settings.workspaces.firstOrNull { it.id == (conv.workspaceId ?: settings.workspaceId) }
     var input by remember { mutableStateOf("") }
+    val pending by PendingFiles.files.collectAsState()
+    val pickFiles = rememberPicker { PendingFiles.files.value = PendingFiles.files.value + it }
+    var viewing by remember { mutableStateOf<String?>(null) }
     var sheet by remember { mutableStateOf<String?>(null) }
     var folderPicker by remember { mutableStateOf(false) }
     val modelName = remember(conv.modelId, conv.agentId, settings.modelCache) {
@@ -111,6 +120,8 @@ fun ChatScreen() {
     val agentLimits = limits[conv.agentId].orEmpty()
 
     LaunchedEffect(conv.agentId) { LimitsRepo.refresh(conv.agentId) }
+
+    if (viewing != null) { FileViewer(viewing!!, { viewing = null }); return }
 
     Column(Modifier.fillMaxSize().background(c.background)) {
         // ---- header ----
@@ -164,7 +175,7 @@ fun ChatScreen() {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (conv.messages.isEmpty()) EmptyChat(agent.name) { input = it }
             else LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(conv.messages, key = { it.id }) { m -> MessageView(m, agent.name) }
+                items(conv.messages, key = { it.id }) { m -> MessageView(m, agent.name) { viewing = it } }
                 if (st.running) item("working") {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         DoSpinner(size = 16.dp)
@@ -176,7 +187,11 @@ fun ChatScreen() {
 
         // ---- composer ----
         Column(Modifier.fillMaxWidth().background(c.layer1).padding(10.dp)) {
+            if (pending.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pending.forEachIndexed { i, f -> PendingChip(f) { PendingFiles.files.value = PendingFiles.files.value.filterIndexed { j, _ -> j != i } } }
+            }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DoIconButton(Icons.Outlined.AttachFile, pickFiles, size = 42.dp, enabled = ws != null && !st.running)
                 DoTextField(
                     input, { input = it }, Modifier.weight(1f),
                     placeholder = if (ws == null) "Pick a folder first" else "Ask ${agent.name}…",
@@ -184,7 +199,7 @@ fun ChatScreen() {
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                 )
                 if (st.running) DoIconButton(Icons.Outlined.Stop, { Chat.stop() }, filled = true, size = 42.dp)
-                else DoIconButton(Icons.Outlined.ArrowUpward, { val t = input; input = ""; Chat.send(t) }, filled = true, size = 42.dp, enabled = input.isNotBlank() && ws != null)
+                else DoIconButton(Icons.Outlined.ArrowUpward, { val t = input; val fs = pending; input = ""; PendingFiles.files.value = emptyList(); Chat.send(t, files = fs) }, filled = true, size = 42.dp, enabled = (input.isNotBlank() || pending.isNotEmpty()) && ws != null)
             }
         }
     }
@@ -238,13 +253,18 @@ private fun toolIcon(name: String): ImageVector = when (name.lowercase()) {
 }
 
 @Composable
-private fun MessageView(m: ChatMessage, agentName: String) {
+private fun MessageView(m: ChatMessage, agentName: String, onOpenFile: (String) -> Unit) {
     val c = DoTheme.colors
     when (m.role) {
         "user" -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             DoText("You", style = DoTheme.type.caption, color = c.textSecondary)
-            Box(Modifier.fillMaxWidth().clip(DoTheme.shapes.medium).background(c.layer3).border(1.dp, c.stroke, DoTheme.shapes.medium).padding(12.dp)) {
+            Column(Modifier.fillMaxWidth().clip(DoTheme.shapes.medium).background(c.layer3).border(1.dp, c.stroke, DoTheme.shapes.medium).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 DoText(m.text)
+                if (m.attachments.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    m.attachments.forEach { a ->
+                        DoChip(a.name, { if (a.path.isNotBlank()) onOpenFile(a.path) }, icon = when (kindOf(a.name)) { FileKind.Image -> Icons.Outlined.Image; FileKind.Archive -> Icons.Outlined.FolderZip; else -> Icons.Outlined.AttachFile })
+                    }
+                }
             }
         }
         "assistant" -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -378,5 +398,30 @@ fun HistorySheet(onDismiss: () -> Unit) {
                 onClick = { Chat.open(m.id); onDismiss() },
                 trailing = { DoIconButton(Icons.Outlined.Delete, { Chat.delete(m.id); list = Store.listConversations() }, size = 32.dp) })
         }
+    }
+}
+
+
+@Composable
+private fun PendingChip(f: xyz.whiledo.doagent.chat.OutgoingFile, onRemove: () -> Unit) {
+    val c = DoTheme.colors
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val thumb by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, f.uri) {
+        value = if (f.mime.startsWith("image/")) withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { ctx.contentResolver.loadThumbnail(f.uri, android.util.Size(96, 96), null) }.getOrNull()
+        } else null
+    }
+    Row(
+        Modifier.clip(DoTheme.shapes.small).background(c.layer2).border(1.dp, c.stroke, DoTheme.shapes.small).padding(start = 6.dp, end = 2.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        val b = thumb
+        if (b != null) androidx.compose.foundation.Image(b.asImageBitmap(), null, Modifier.size(28.dp).clip(DoTheme.shapes.small), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        else DoIcon(Icons.Outlined.AttachFile, tint = c.textSecondary, size = 18.dp)
+        Column(Modifier.widthIn(max = 150.dp)) {
+            DoText(f.name, style = DoTheme.type.footnote, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (f.size > 0) DoText(fmtSize(f.size), style = DoTheme.type.caption, color = c.textTertiary)
+        }
+        DoIconButton(Icons.Outlined.Close, onRemove, size = 30.dp)
     }
 }

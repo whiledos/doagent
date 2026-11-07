@@ -41,6 +41,7 @@ import xyz.whiledo.dodesign.theme.DoTheme
 import xyz.whiledo.doagent.agents.AgentState
 import xyz.whiledo.doagent.agents.AgentStatus
 import xyz.whiledo.doagent.agents.Registry
+import xyz.whiledo.doagent.core.Local
 import xyz.whiledo.doagent.core.Remote
 import xyz.whiledo.doagent.data.AgentConfig
 import xyz.whiledo.doagent.data.Store
@@ -54,11 +55,12 @@ fun Gate(onDone: () -> Unit) {
     val busy by AgentStatus.busy.collectAsState()
     val scope = rememberCoroutineScope()
     var connected by remember { mutableStateOf(false) }
-    var editConn by remember { mutableStateOf(!settings.connection.configured) }
+    var editConn by remember { mutableStateOf(if (Local.active) !Local.installed else !settings.connection.configured) }
     var terminal by remember { mutableStateOf<Pair<String, String>?>(null) }
     var keyFor by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
+        if (Local.active && !Local.installed) return@LaunchedEffect
         if (settings.connection.configured) {
             runCatching { Remote.exec("true", 15000) }.onSuccess { connected = it.ok; if (it.ok) AgentStatus.refreshAll() }
         }
@@ -68,18 +70,21 @@ fun Gate(onDone: () -> Unit) {
     Column(Modifier.fillMaxSize().background(c.background).statusBarsPadding().navigationBarsPadding()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             DoText("Set up your agents", style = DoTheme.type.title)
-            DoText("DoAgent drives real CLIs on a machine you control. Connect it, then sign in to at least one agent.", color = c.textSecondary)
+            DoText("DoAgent drives real CLI agents in a terminal that lives inside the app. Set it up, then sign in to at least one agent.", color = c.textSecondary)
 
             DoCard {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    DoText("1  Connect a machine", style = DoTheme.type.bodyStrong)
+                    DoText("1  Terminal", style = DoTheme.type.bodyStrong)
                     if (connected) DoBadge("Connected", tone = DoTone.Success)
                 }
                 if (connected && !editConn) {
-                    DoText("${settings.connection.user}@${settings.connection.host}:${settings.connection.port}", style = DoTheme.type.monoSmall, color = c.textSecondary, modifier = Modifier.padding(top = 6.dp))
-                    DoButton("Change", { editConn = true }, kind = DoButtonKind.Subtle, compact = true, modifier = Modifier.padding(top = 6.dp))
+                    DoText(if (Local.active) "Built-in terminal (Alpine Linux)" else "${settings.connection.user}@${settings.connection.host}:${settings.connection.port}", style = DoTheme.type.monoSmall, color = c.textSecondary, modifier = Modifier.padding(top = 6.dp))
+                    Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DoButton("Change", { editConn = true }, kind = DoButtonKind.Subtle, compact = true)
+                        if (Local.active) DiagnosticsButton()
+                    }
                 } else {
-                    ConnectionForm(onConnected = { connected = true; editConn = false; scope.launch { AgentStatus.refreshAll() } }, modifier = Modifier.padding(top = 12.dp))
+                    RuntimeSetup(onConnected = { connected = true; editConn = false; scope.launch { AgentStatus.refreshAll() } }, modifier = Modifier.padding(top = 12.dp))
                 }
             }
 
@@ -91,7 +96,7 @@ fun Gate(onDone: () -> Unit) {
                 Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Registry.all(settings).forEach { a ->
                         AgentRow(a, states[a.id] ?: AgentState.Unknown, connected,
-                            onInstall = { terminal = "Install ${a.name}" to a.installCmd },
+                            onInstall = { terminal = "Install ${a.name}" to Registry.installFor(a) },
                             onLogin = { terminal = "Sign in to ${a.name}" to a.loginCmd },
                             onKey = { keyFor = true })
                     }
@@ -137,7 +142,7 @@ private fun AgentRow(a: AgentConfig, st: AgentState, connected: Boolean, onInsta
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (st == AgentState.Missing && a.installCmd.isNotBlank()) DoButton("Install", onInstall, icon = Icons.Outlined.Download, compact = true, enabled = connected)
+            if (st == AgentState.Missing && Registry.installFor(a).isNotBlank()) DoButton("Install", onInstall, icon = Icons.Outlined.Download, compact = true, enabled = connected)
             if (st == AgentState.SignedOut || st == AgentState.SignedIn) {
                 if (a.loginCmd.isNotBlank()) DoButton(if (st == AgentState.SignedIn) "Sign in again" else "Sign in", onLogin, kind = if (st == AgentState.SignedOut) DoButtonKind.Primary else DoButtonKind.Standard, compact = true, icon = Icons.Outlined.Key, enabled = connected)
                 if (a.kind == "opencode") DoButton("Use API key", onKey, compact = true, enabled = connected)

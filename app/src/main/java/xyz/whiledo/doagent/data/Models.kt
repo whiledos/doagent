@@ -12,10 +12,10 @@ data class Connection(
     val port: Int = 22,
     val user: String = "",
     val auth: String = "password", // password | key
-    val preset: String = "ssh", // termux | ssh
+    val preset: String = "local", // local (built-in terminal) | ssh
 ) {
-    val configured get() = host.isNotBlank() && user.isNotBlank()
-    val key get() = "$user@$host:$port"
+    val configured get() = preset == "local" || (host.isNotBlank() && user.isNotBlank())
+    val key get() = if (preset == "local") "local" else "$user@$host:$port"
 }
 
 @Serializable
@@ -74,12 +74,16 @@ data class ToolCall(
 data class Denial(val toolName: String, val summary: String, val rule: String, val handled: Boolean = false)
 
 @Serializable
+data class Attachment(val name: String, val path: String = "", val mime: String = "", val size: Long = 0)
+
+@Serializable
 data class ChatMessage(
     val id: String,
     val role: String, // user | assistant | tool | info | error | approval
     val text: String = "",
     val tool: ToolCall? = null,
     val denials: List<Denial> = emptyList(),
+    val attachments: List<Attachment> = emptyList(),
     val ts: Long = System.currentTimeMillis(),
 )
 

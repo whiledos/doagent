@@ -5,57 +5,48 @@
 <p align="center">A flat, fast Android shell over the coding agents you already use:<br>
 <b>Claude Code</b>, <b>Codex</b> and <b>OpenCode</b> (plus any other CLI agent).</p>
 
-DoAgent does not run models or code itself. It drives the real CLIs in a real terminal that lives on a machine
-you control (Termux on the same phone, or any computer or server over SSH) and turns their output into a
-chat with tool cards, approvals, limits and context meters.
+DoAgent does not run models itself. It drives the real CLIs inside a **built-in Linux terminal** (Alpine
+Linux through proot, no root and no Termux needed) or on any computer or server over SSH, and turns their
+output into a chat with tool cards, approvals, limits and context meters.
 
 ## Features
 
-- **Tutorial, then a mandatory sign-in step.** Connect a machine, install a missing CLI, and sign in to at
+- **Built-in terminal.** One tap downloads a small Alpine Linux image and installs Node, git and curl inside
+  the app. Claude Code, Codex and OpenCode install from the sign-in screen with one more tap.
+- **Tutorial, then a mandatory sign-in step.** Set up the terminal, install a missing CLI, and sign in to at
   least one agent. Sign-in always happens inside the agent's own CLI; DoAgent never sees your account password.
 - **Chat over the real CLIs.** Streaming answers, every command and file change as a card, and permission
-  requests you can approve once, always, or deny.
-- **Modes.** Plan (read only), Ask first, Auto, Full access.
-- **Model picker with categories.** Grouped by agent and provider, friendly names, search, and a custom model id.
-  Codex and OpenCode models are read from the CLI when it exposes them.
-- **Limits and context.** 5-hour and weekly limits where the agent exposes them (Claude Code, Codex); windows
-  that don't exist simply aren't shown. A context ring shows how full the conversation is.
+  requests you can approve once, always, or deny. Modes: Plan, Ask first, Auto, Full access.
+- **Files from your phone.** Import any file into the Linux side (picker, or share to DoAgent from any app),
+  attach files and photos to a request, and save results back to the phone.
+- **Viewers.** Images with zoom, PDF, zip and tar archives (browse, preview an entry, extract all), text
+  files with an editor, and "open with another app" for everything else.
+- **Model picker with categories.** Grouped by agent and provider, friendly names, search, and a custom id.
+- **Limits and context.** 5-hour and weekly limits where the agent exposes them (Claude Code, Codex);
+  missing windows aren't shown. A context ring shows how full the conversation is.
 - **MCP servers, Skills and AGENTS.md.** Add or remove MCP servers per agent, create Skills and copy them
-  between agents, and edit project and global instruction files. Includes a one-tap `CLAUDE.md` that imports
-  `AGENTS.md`.
-- **More agents.** Settings has presets for Gemini CLI, Qwen Code, Aider and Cursor Agent, or define your own
-  command template with `{prompt}`.
-- **Files and Terminal tabs.** Browse and edit remote files over SFTP, and open a plain shell.
-- **Patch updates.** On launch the app asks my Git for the latest release and, when there is one, downloads
-  only a small binary patch against the APK you have installed (full APK as a fallback). Every download is
-  verified with SHA-256 and you approve the install.
+  between agents, edit project and global instruction files.
+- **More agents.** Presets for Gemini CLI, Qwen Code, Aider and Cursor Agent, or your own command template.
+- **Files and Terminal tabs.** Browse and edit files, and open a plain shell.
+- **Patch updates.** On launch the app asks my Git for the latest release and downloads only a small binary
+  patch against the APK you have installed (full APK as a fallback), verified with SHA-256.
 - **Fluent design.** Flat layers, 4 and 8 px corners, a `#7F9DB9` accent and short, non-blocking motion.
 
 ## How it works
 
 ```
- phone (DoAgent)  --SSH-->  machine with the CLIs  -->  claude / codex / opencode
-                                   ^
-                      Termux on the same phone, a PC, or a server
+ DoAgent (app)  -->  built-in Alpine Linux (proot)  -->  claude / codex / opencode
+        \------>  or SSH to a computer / server  -->  the same CLIs
 ```
 
-Prompts go out as one command per run, for example
-`claude -p ... --output-format stream-json`, `codex exec --json` and `opencode run --format json`.
-Their JSON event streams are parsed into messages and tool cards. Private keys and passwords are stored
-encrypted with the Android Keystore, and the first host key a machine shows is pinned.
+Prompts go out as one command per run, for example `claude -p ... --output-format stream-json`,
+`codex exec --json` and `opencode run --format json`, and their JSON event streams are parsed into messages
+and tool cards. Attached files are uploaded to `.doagent/uploads/` in the project and mentioned in the
+prompt so the agent can open them. Private keys and passwords for SSH are stored encrypted with the Android
+Keystore, and the first host key a machine shows is pinned.
 
-### Quick start with Termux on the same phone
-
-1. Install Termux (from F-Droid) and run:
-   ```sh
-   pkg update -y && pkg install -y openssh
-   passwd
-   sshd
-   whoami
-   ```
-2. In DoAgent choose **This phone (Termux)**, enter the user name from `whoami` and the password.
-3. Install an agent from the sign-in screen and sign in.
-
+The app targets Android API 28 on purpose: from API 29 Android forbids executing binaries from app storage,
+which proot and the Linux guest need (Termux does the same). It is distributed outside Google Play.
 ## Updates and patches
 
 Releases contain the full APK, an `update.json` manifest and, when possible, patches from earlier
@@ -93,6 +84,7 @@ Release signing is read from the environment: `DOAGENT_KEYSTORE` (path to the `.
 | --- | --- |
 | `app/` | The Android app (Kotlin, Jetpack Compose) |
 | `do-design/` | Design system library (submodule, private) |
+| `app/src/main/jniLibs/` | proot and its loader (see Third-party) |
 | `tools/patcher/` | Generates and verifies BSDIFF40 patches |
 | `scripts/release.ps1` | Build, patch, manifest and publish |
 
@@ -104,3 +96,11 @@ and may need adjusting when those tools change.
 ## License
 
 MIT
+
+## Third-party
+
+- [PRoot](https://github.com/proot-me/proot) (GPL-2.0-or-later) built for Android apps by
+  [green-green-avk](https://github.com/green-green-avk/build-proot-android) (MIT scripts) ships as
+  `libproot.so` and `libproot-loader.so`. Source: https://github.com/green-green-avk/proot
+- [Alpine Linux](https://alpinelinux.org) is downloaded at setup time from its official mirror.
+- JSch (mwiede fork, BSD), jbsdiff and Apache Commons Compress (Apache-2.0).

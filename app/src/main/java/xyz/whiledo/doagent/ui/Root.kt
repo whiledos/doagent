@@ -1,4 +1,4 @@
-﻿package xyz.whiledo.doagent.ui
+package xyz.whiledo.doagent.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -113,6 +113,32 @@ private fun MainShell() {
             listOf(DoNavItem("Agent", Icons.Outlined.Chat), DoNavItem("Files", Icons.Outlined.Folder), DoNavItem("Terminal", Icons.Outlined.Terminal), DoNavItem("Settings", Icons.Outlined.Settings)),
             tab, { tab = it },
         )
+    }
+
+    val shared by SharedInbox.files.collectAsState()
+    if (shared.isNotEmpty()) {
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        val scope = rememberCoroutineScope()
+        val ws = settings.workspaces.firstOrNull { it.id == settings.workspaceId }
+        var busy by remember { mutableStateOf(false) }
+        var err by remember { mutableStateOf<String?>(null) }
+        DoSheet(onDismiss = { SharedInbox.files.value = emptyList() }, title = if (shared.size == 1) "1 file received" else "${shared.size} files received") {
+            shared.forEach { f -> DoText(f.name + if (f.size > 0) "  ·  " + fmtSize(f.size) else "", style = DoTheme.type.footnote, color = c.textSecondary, maxLines = 1) }
+            err?.let { DoText(it, color = c.danger, style = DoTheme.type.footnote) }
+            DoButton("Attach to my next message", {
+                PendingFiles.files.value = PendingFiles.files.value + shared
+                SharedInbox.files.value = emptyList(); tab = 0
+            }, Modifier.fillMaxWidth(), kind = DoButtonKind.Primary)
+            DoButton("Import into ${ws?.name ?: "home"}/imports", {
+                scope.launch {
+                    busy = true; err = null
+                    runCatching { importFiles(ctx, shared, (ws?.path ?: "~").trimEnd('/') + "/imports") }
+                        .onSuccess { SharedInbox.files.value = emptyList(); tab = 1 }.onFailure { err = it.message }
+                    busy = false
+                }
+            }, Modifier.fillMaxWidth(), loading = busy)
+            DoButton("Dismiss", { SharedInbox.files.value = emptyList() }, Modifier.fillMaxWidth(), kind = DoButtonKind.Subtle)
+        }
     }
 
     val o = offer

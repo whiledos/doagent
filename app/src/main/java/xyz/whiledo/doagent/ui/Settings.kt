@@ -62,6 +62,7 @@ import xyz.whiledo.doagent.BuildConfig
 import xyz.whiledo.doagent.agents.AgentState
 import xyz.whiledo.doagent.agents.AgentStatus
 import xyz.whiledo.doagent.agents.Registry
+import xyz.whiledo.doagent.core.Local
 import xyz.whiledo.doagent.core.Remote
 import xyz.whiledo.doagent.data.AgentConfig
 import xyz.whiledo.doagent.data.DEFAULT_SHELL_PREFIX
@@ -112,9 +113,14 @@ private fun SettingsMain(go: (SPage) -> Unit) {
 private fun Row(conn: xyz.whiledo.doagent.data.Connection, onClick: () -> Unit) {
     val st by Remote.state.collectAsState()
     DoListItem(
-        "Connection", subtitle = if (conn.configured) "${conn.user}@${conn.host}:${conn.port}" else "Not connected",
+        "Terminal", subtitle = if (conn.preset == "local") (if (Local.installed) "Built-in terminal" else "Built-in terminal, not set up") else if (conn.configured) "${conn.user}@${conn.host}:${conn.port}" else "Not connected",
         icon = Icons.Outlined.Dns, onClick = onClick,
-        trailing = { DoBadge(when (st) { "connected" -> "Online"; "connecting" -> "Connecting"; "error" -> "Error"; else -> "Idle" }, tone = when (st) { "connected" -> DoTone.Success; "error" -> DoTone.Danger; else -> DoTone.Neutral }); Chev() },
+        trailing = {
+            val local = conn.preset == "local"
+            DoBadge(if (local) (if (Local.installed) "Ready" else "Set up") else when (st) { "connected" -> "Online"; "connecting" -> "Connecting"; "error" -> "Error"; else -> "Idle" },
+                tone = if (local) (if (Local.installed) DoTone.Success else DoTone.Warning) else when (st) { "connected" -> DoTone.Success; "error" -> DoTone.Danger; else -> DoTone.Neutral })
+            Chev()
+        },
     )
 }
 
@@ -124,14 +130,14 @@ private fun Chev() = DoIcon(Icons.Outlined.ChevronRight, tint = DoTheme.colors.t
 @Composable
 private fun Sub(page: SPage, onBack: () -> Unit) {
     val title = when (page) {
-        SPage.Connection -> "Connection"; SPage.Agents -> "Agents"; SPage.Projects -> "Projects"; SPage.Appearance -> "Appearance"
+        SPage.Connection -> "Terminal"; SPage.Agents -> "Agents"; SPage.Projects -> "Projects"; SPage.Appearance -> "Appearance"
         SPage.Updates -> "Updates"; SPage.Advanced -> "Advanced"; else -> "About"
     }
     Column(Modifier.fillMaxSize().background(DoTheme.colors.background)) {
         DoTopBar(title, onBack = onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (page) {
-                SPage.Connection -> ConnectionForm(onConnected = { })
+                SPage.Connection -> RuntimeSetup(onConnected = { })
                 SPage.Agents -> AgentsPage()
                 SPage.Projects -> ProjectsPage()
                 SPage.Appearance -> AppearancePage()
@@ -169,7 +175,7 @@ private fun AgentsPage() {
                     tone = when (st) { AgentState.SignedIn -> DoTone.Success; AgentState.SignedOut -> DoTone.Warning; else -> DoTone.Neutral })
             }
             Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (st == AgentState.Missing && a.installCmd.isNotBlank()) DoButton("Install", { terminal = "Install ${a.name}" to a.installCmd }, compact = true)
+                if (st == AgentState.Missing && Registry.installFor(a).isNotBlank()) DoButton("Install", { terminal = "Install ${a.name}" to Registry.installFor(a) }, compact = true)
                 if (st != AgentState.Missing && a.loginCmd.isNotBlank()) DoButton("Sign in", { terminal = "Sign in to ${a.name}" to a.loginCmd }, compact = true)
                 if (a.kind == "opencode") DoButton("API key", { keyDialog = true }, compact = true)
                 DoButton(if (hidden) "Show" else "Hide", { Store.update { it.copy(hiddenAgents = if (hidden) it.hiddenAgents - a.id else it.hiddenAgents + a.id) } }, kind = DoButtonKind.Subtle, compact = true)

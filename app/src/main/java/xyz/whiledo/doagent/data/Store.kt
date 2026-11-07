@@ -62,6 +62,9 @@ object Store {
         File(dir, "chats").mkdirs()
         val f = File(dir, "settings.json")
         if (f.exists()) runCatching { _settings.value = json.decodeFromString<Settings>(f.readText()) }
+        // older builds used an external Termux or SSH preset; the built-in terminal is the default now
+        val c = _settings.value.connection
+        if (c.preset == "termux" || (c.preset == "ssh" && c.host.isBlank())) _settings.value = _settings.value.copy(connection = c.copy(preset = "local"))
     }
 
     fun update(block: (Settings) -> Settings) {

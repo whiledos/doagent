@@ -15,6 +15,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         runCatching { notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }
+        xyz.whiledo.doagent.ui.SharedInbox.handle(this, intent)
         setContent { DoAgentRoot() }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        xyz.whiledo.doagent.ui.SharedInbox.handle(this, intent)
     }
 }

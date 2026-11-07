@@ -22,3 +22,7 @@
 # kotlinx.serialization model classes
 -keepclassmembers class xyz.whiledo.doagent.** { *** Companion; }
 -keepclasseswithmembers class xyz.whiledo.doagent.** { kotlinx.serialization.KSerializer serializer(...); }
+
+# Built-in terminal unpacks the Alpine image with these
+-keep class org.apache.commons.compress.archivers.tar.** { *; }
+-keep class org.apache.commons.compress.compressors.gzip.** { *; }

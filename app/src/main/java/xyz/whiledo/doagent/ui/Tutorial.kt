@@ -49,12 +49,12 @@ private val pages = listOf(
     TutorialPage(
         Icons.Outlined.AutoAwesome, "Welcome to DoAgent",
         "A fast, flat shell over the coding agents you already use: Claude Code, Codex and OpenCode.",
-        listOf("Chat, run commands and edit files from your phone", "DoAgent only drives the real CLIs, it never runs code itself"),
+        listOf("Chat, run commands and edit files from your phone", "DoAgent drives the real CLIs, it never replaces them"),
     ),
     TutorialPage(
-        Icons.Outlined.Dns, "Connect a machine",
-        "Agents run in a real terminal. Pick where that terminal lives:",
-        listOf("This phone: install Termux and start its SSH server", "A computer or server: connect over SSH with a password or key", "Nothing is sent anywhere else, your keys stay encrypted on this phone"),
+        Icons.Outlined.Dns, "A terminal inside the app",
+        "Agents run in a real Linux terminal. DoAgent ships its own, no Termux needed:",
+        listOf("One tap sets up a private Alpine Linux with Node and git (about 150 MB)", "Prefer a computer or server? Connect over SSH instead", "Everything stays on your phone, keys are stored encrypted"),
     ),
     TutorialPage(
         Icons.Outlined.Key, "Sign in to an agent",

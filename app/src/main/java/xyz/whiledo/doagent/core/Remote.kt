@@ -137,7 +137,7 @@ object Remote {
         onOut: (String) -> Unit,
         onErr: (String) -> Unit = {},
         raw: Boolean = false,
-    ): Int = coroutineScope {
+    ): Int = if (Local.active) Local.stream(cmd, onOut, onErr) else coroutineScope {
         val ref = AtomicReference<ChannelExec?>()
         val finished = java.util.concurrent.atomic.AtomicBoolean(false)
         val watcher = launch(Dispatchers.IO) {
@@ -201,9 +201,9 @@ object Remote {
         else -> p
     }
 
-    suspend fun home(): String = sftp { it.home }
+    suspend fun home(): String = if (Local.active) "/root" else sftp { it.home }
 
-    suspend fun list(path: String): List<RemoteEntry> = sftp { ch ->
+    suspend fun list(path: String): List<RemoteEntry> = if (Local.active) withContext(Dispatchers.IO) { Local.list(path) } else sftp { ch ->
         val dir = resolve(ch, path)
         ch.ls(dir).filterIsInstance<ChannelSftp.LsEntry>()
             .filter { it.filename != "." && it.filename != ".." }
@@ -211,16 +211,16 @@ object Remote {
             .sortedWith(compareByDescending<RemoteEntry> { it.isDir }.thenBy { it.name.lowercase() })
     }
 
-    suspend fun exists(path: String): Boolean = sftp { ch -> runCatching { ch.stat(resolve(ch, path)) }.isSuccess }
+    suspend fun exists(path: String): Boolean = if (Local.active) withContext(Dispatchers.IO) { Local.exists(path) } else sftp { ch -> runCatching { ch.stat(resolve(ch, path)) }.isSuccess }
 
-    suspend fun readText(path: String, maxBytes: Int = 600_000): String? = sftp { ch ->
+    suspend fun readText(path: String, maxBytes: Int = 600_000): String? = if (Local.active) withContext(Dispatchers.IO) { Local.readText(path, maxBytes) } else sftp { ch ->
         val p = resolve(ch, path)
         val st = runCatching { ch.stat(p) }.getOrNull() ?: return@sftp null
         if (st.size > maxBytes) throw RemoteException("File is larger than ${maxBytes / 1000} KB")
         ch.get(p).use { it.readBytes().toString(Charsets.UTF_8) }
     }
 
-    suspend fun writeText(path: String, text: String, mkdirs: Boolean = true) = sftp { ch ->
+    suspend fun writeText(path: String, text: String, mkdirs: Boolean = true): Unit = if (Local.active) withContext(Dispatchers.IO) { Local.writeText(path, text) } else sftp { ch ->
         val p = resolve(ch, path)
         if (mkdirs) mkdirP(ch, p.substringBeforeLast('/', ""))
         ch.put(text.toByteArray(Charsets.UTF_8).inputStream(), p, ChannelSftp.OVERWRITE)
@@ -234,15 +234,47 @@ object Remote {
         runCatching { ch.mkdir(dir) }
     }
 
-    suspend fun mkdir(path: String) = sftp { ch -> mkdirP(ch, resolve(ch, path)) }
+    suspend fun mkdir(path: String): Unit = if (Local.active) withContext(Dispatchers.IO) { Local.mkdir(path) } else sftp { ch -> mkdirP(ch, resolve(ch, path)) }
 
-    suspend fun remove(path: String) { exec("rm -rf " + pathArg(path)) }
+    suspend fun remove(path: String) { if (Local.active) withContext(Dispatchers.IO) { Local.remove(path) } else exec("rm -rf " + pathArg(path)) }
 
     /** Shell-safe path argument that supports a leading ~ . */
     fun pathArg(p: String): String = when {
         p == "~" -> "\"\$HOME\""
         p.startsWith("~/") -> "\"\$HOME\"/" + shQuote(p.removePrefix("~/"))
         else -> shQuote(p)
+    }
+
+    // ---- binary files ----
+    suspend fun fileSize(path: String): Long? =
+        if (Local.active) withContext(Dispatchers.IO) { Local.hostFile(path).takeIf { it.exists() && it.isFile }?.length() }
+        else sftp { ch -> runCatching { ch.stat(resolve(ch, path)).size }.getOrNull() }
+
+    /** Copies a stream into a file on the machine, creating folders as needed. */
+    suspend fun upload(path: String, input: InputStream) {
+        if (Local.active) withContext(Dispatchers.IO) {
+            val f = Local.hostFile(path)
+            f.parentFile?.mkdirs()
+            f.outputStream().use { out -> input.copyTo(out) }
+        } else sftp { ch ->
+            val p = resolve(ch, path)
+            mkdirP(ch, p.substringBeforeLast('/', ""))
+            ch.put(input, p, ChannelSftp.OVERWRITE)
+        }
+    }
+
+    /** Streams a file from the machine into [out]. */
+    suspend fun download(path: String, out: OutputStream) {
+        if (Local.active) withContext(Dispatchers.IO) { Local.hostFile(path).inputStream().use { it.copyTo(out) } }
+        else sftp { ch -> ch.get(resolve(ch, path)).use { it.copyTo(out) } }
+    }
+
+    suspend fun readBytes(path: String, maxBytes: Int): ByteArray {
+        val size = fileSize(path) ?: throw RemoteException("File not found")
+        if (size > maxBytes) throw RemoteException("File is larger than ${maxBytes / 1_000_000} MB")
+        val bos = ByteArrayOutputStream()
+        download(path, bos)
+        return bos.toByteArray()
     }
 
     // ---- key generation ----
@@ -270,6 +302,7 @@ class PtySession(private val command: String?) {
     private var out: OutputStream? = null
 
     suspend fun run() = withContext(Dispatchers.IO) {
+        if (Local.active) { runLocal(); return@withContext }
         try {
             val ses = Remote.session()
             val ch: Channel
@@ -312,10 +345,40 @@ class PtySession(private val command: String?) {
         }
     }
 
+    private var proc: Process? = null
+
+    private fun runLocal() {
+        try {
+            val p = Local.startPty(command)
+            proc = p
+            out = p.outputStream
+            val ins = p.inputStream
+            val buf = ByteArray(4096)
+            var lastPush = 0L
+            while (true) {
+                val n = ins.read(buf)
+                if (n < 0) break
+                term.feed(String(buf, 0, n, Charsets.UTF_8))
+                val now = System.currentTimeMillis()
+                if (now - lastPush > 40) { _lines.value = term.snapshot(); lastPush = now }
+            }
+            _lines.value = term.snapshot()
+        } catch (e: Exception) {
+            term.feed("\r\n[${e.message ?: e}]\r\n")
+            _lines.value = term.snapshot()
+        } finally {
+            _alive.value = false
+            close()
+        }
+    }
+
     fun send(text: String) {
         val o = out ?: return
         Thread { runCatching { o.write(text.toByteArray(Charsets.UTF_8)); o.flush() } }.start()
     }
 
-    fun close() { runCatching { channel?.disconnect() } }
+    fun close() {
+        runCatching { channel?.disconnect() }
+        runCatching { proc?.let { if (it.isAlive) it.destroyForcibly() } }
+    }
 }

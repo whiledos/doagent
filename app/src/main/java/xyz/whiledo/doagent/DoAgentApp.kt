@@ -8,6 +8,7 @@ class DoAgentApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Store.init(this)
+        xyz.whiledo.doagent.core.Local.init(this)
         Chat.init(this)
     }
 }

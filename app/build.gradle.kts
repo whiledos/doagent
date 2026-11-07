@@ -10,16 +10,20 @@ android {
 
     defaultConfig {
         applicationId = "xyz.whiledo.doagent"
-        minSdk = 33
-        targetSdk = 36
-        versionCode = 3
-        versionName = "0.1.2"
+        minSdk = 28
+        // Targets API 28 on purpose: from API 29 Android forbids executing binaries from app storage,
+        // which the built-in Linux environment (proot + Alpine) needs. Termux does the same.
+        targetSdk = 28
+        ndk { abiFilters += "arm64-v8a" }
+        versionCode = 4
+        versionName = "0.2.0"
     }
 
     buildFeatures {
         compose = true
         buildConfig = true
     }
+
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -51,7 +55,16 @@ android {
         }
     }
 
+    lint {
+        // Intentional: the built-in Linux terminal needs targetSdk 28 (not distributed through Google Play).
+        disable += "ExpiredTargetSdkVersion"
+    }
+
     packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            keepDebugSymbols += setOf("**/libproot.so", "**/libproot-loader.so")
+        }
         resources.excludes += setOf("META-INF/INDEX.LIST", "META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/versions/**", "META-INF/*.kotlin_module")
     }
 }

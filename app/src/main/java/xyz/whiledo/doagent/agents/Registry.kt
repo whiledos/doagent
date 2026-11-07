@@ -47,6 +47,15 @@ object Registry {
     fun all(s: Settings = Store.settings.value): List<AgentConfig> =
         (builtin + s.customAgents).filter { it.id !in s.hiddenAgents }
 
+    /** Install command for the environment in use: npm inside the built-in terminal, the official installer elsewhere. */
+    fun installFor(a: AgentConfig): String =
+        if (xyz.whiledo.doagent.core.Local.active && a.builtin) when (a.id) {
+            "claude" -> "npm install -g @anthropic-ai/claude-code"
+            "codex" -> "npm install -g @openai/codex"
+            "opencode" -> "npm install -g opencode-ai"
+            else -> a.installCmd
+        } else a.installCmd
+
     fun find(id: String, s: Settings = Store.settings.value): AgentConfig? =
         (builtin + s.customAgents).firstOrNull { it.id == id }
 
