@@ -1,0 +1,24 @@
+{
+    "versionCode":  5,
+    "versionName":  "0.2.1",
+    "notes":  "Terminal: command output now appears immediately instead of after pressing Enter again.",
+    "apk":  {
+                "name":  "DoAgent-0.2.1.apk",
+                "size":  3495935,
+                "sha256":  "bc457e242187ba2260590ce03870a23a72f5bdaf9b31b95320029b8599e0c1e3"
+            },
+    "patches":  [
+                    {
+                        "from":  4,
+                        "name":  "DoAgent-4-to-5.patch",
+                        "size":  43903,
+                        "sha256":  "476f5fab433e912b962433cd2d63da33474d2e79f81142929a99a0fd24e54fa2"
+                    },
+                    {
+                        "from":  3,
+                        "name":  "DoAgent-3-to-5.patch",
+                        "size":  1223160,
+                        "sha256":  "2ca248bdf965285a62e67155a2714c11f15ff7ca713c88e9195979a39d6d1d91"
+                    }
+                ]
+}
