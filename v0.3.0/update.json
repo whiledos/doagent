@@ -1,0 +1,24 @@
+{
+    "versionCode":  6,
+    "versionName":  "0.3.0",
+    "notes":  "Chat shows what the agent does like Claude Code: a live plan with check marks, diffs with +/- line counts, a changed-files summary, and previews of images it reads.",
+    "apk":  {
+                "name":  "DoAgent-0.3.0.apk",
+                "size":  3516051,
+                "sha256":  "0fc08cacff75c955aa131e2083df5421203dcbdf0e442f57f9d73c1ffc03d25a"
+            },
+    "patches":  [
+                    {
+                        "from":  5,
+                        "name":  "DoAgent-5-to-6.patch",
+                        "size":  657992,
+                        "sha256":  "1feceba0493a5568b2e96566e92b1710fb6fde0ad266e99c83caa47edeea9073"
+                    },
+                    {
+                        "from":  4,
+                        "name":  "DoAgent-4-to-6.patch",
+                        "size":  659078,
+                        "sha256":  "d8e51b7f2b8f4d35be2e85cec4487d2cc6f903d7477a3c91a9d6fdbdadd761d0"
+                    }
+                ]
+}
