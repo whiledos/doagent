@@ -25,6 +25,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Brightness6
+import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Folder
@@ -108,6 +110,8 @@ fun FileViewer(path: String, onClose: () -> Unit, onOpenFolder: ((String) -> Uni
     when (kindOf(path.substringAfterLast('/'))) {
         FileKind.Text -> FileEditor(path, onClose)
         FileKind.Image -> ImageViewer(path, onClose)
+        FileKind.Svg -> SvgViewer(path, onClose)
+        FileKind.Video, FileKind.Audio -> MediaViewer(path, onClose)
         FileKind.Pdf -> PdfViewer(path, onClose)
         FileKind.Archive -> ArchiveViewer(path, onClose, onOpenFolder)
         else -> OtherViewer(path, onClose)
@@ -339,5 +343,102 @@ private fun EntryPreview(file: File, archiveName: String, entry: ArcEntry, targe
                 saved = true
             }
         }, Modifier.fillMaxWidth(), enabled = !saved)
+    }
+}
+
+
+@Composable
+private fun SvgViewer(path: String, onClose: () -> Unit) {
+    var source by remember { mutableStateOf(false) }
+    var darkBg by remember { mutableStateOf(false) }
+    if (source) { FileEditor(path, onClose = { source = false }); return }
+    val svg by produceState<Result<String>?>(null, path) {
+        value = withContext(Dispatchers.IO) { runCatching { String(Remote.readBytes(path, 5_000_000), Charsets.UTF_8) } }
+    }
+    ViewerFrame(path, onClose, extra = {
+        DoIconButton(Icons.Outlined.Brightness6, { darkBg = !darkBg })
+        DoIconButton(Icons.Outlined.Code, { source = true })
+    }) {
+        val r = svg
+        when {
+            r == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { DoSpinner() }
+            r.isFailure -> Box(Modifier.padding(16.dp)) { DoInfoBar("Can't open this SVG", message = r.exceptionOrNull()?.message, kind = DoInfoKind.Error) }
+            else -> {
+                val text = r.getOrThrow()
+                androidx.compose.ui.viewinterop.AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { c ->
+                        android.webkit.WebView(c).apply {
+                            // the SVG is shown as an <img>: scripts and external loads never run
+                            settings.javaScriptEnabled = false
+                            settings.allowFileAccess = false
+                            settings.allowContentAccess = false
+                            settings.blockNetworkLoads = true
+                            settings.setSupportZoom(true)
+                            settings.builtInZoomControls = true
+                            settings.displayZoomControls = false
+                            settings.useWideViewPort = true
+                            settings.loadWithOverviewMode = true
+                        }
+                    },
+                    update = { wv ->
+                        val b64 = android.util.Base64.encodeToString(text.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
+                        val bg = if (darkBg) "#14181B" else "#ffffff"
+                        wv.setBackgroundColor(android.graphics.Color.parseColor(bg))
+                        wv.loadDataWithBaseURL(null, "<html><body style=\"margin:0;background:$bg;display:flex;align-items:center;justify-content:center;min-height:100vh\"><img style=\"max-width:100%;height:auto\" src=\"data:image/svg+xml;base64,$b64\"></body></html>", "text/html", "utf-8", null)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaViewer(path: String, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val name = path.substringAfterLast('/')
+    val file by produceState<Result<File>?>(null, path) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val size = Remote.fileSize(path) ?: error("File not found")
+                if (size > 600_000_000) error("This file is larger than 600 MB. Save it to your phone instead.")
+                cacheCopy(ctx, path)
+            }
+        }
+    }
+    var failed by remember { mutableStateOf(false) }
+    var holder by remember { mutableStateOf<android.widget.VideoView?>(null) }
+    DisposableEffect(Unit) { onDispose { runCatching { holder?.stopPlayback() } } }
+    ViewerFrame(path, onClose, extra = {
+        val f = file?.getOrNull()
+        if (f != null) DoIconButton(Icons.Outlined.OpenInNew, { openExternally(ctx, f, mimeOf(name)) })
+    }) {
+        val r = file
+        when {
+            r == null -> Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                DoSpinner(); DoText("Loading $name", style = DoTheme.type.footnote, color = DoTheme.colors.textSecondary, modifier = Modifier.padding(top = 12.dp))
+            }
+            r.isFailure -> Box(Modifier.padding(16.dp)) { DoInfoBar("Can't play this file", message = r.exceptionOrNull()?.message, kind = DoInfoKind.Error) }
+            failed -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                DoInfoBar("This format isn't supported by the built-in player", message = "Open it in another app instead.", kind = DoInfoKind.Warning)
+                DoButton("Open with another app", { openExternally(ctx, r.getOrThrow(), mimeOf(name)) }, Modifier.fillMaxWidth(), kind = DoButtonKind.Primary, icon = Icons.Outlined.OpenInNew)
+            }
+            else -> androidx.compose.ui.viewinterop.AndroidView(
+                modifier = Modifier.fillMaxSize().background(Color.Black),
+                factory = { c ->
+                    val frame = android.widget.FrameLayout(c)
+                    val vv = android.widget.VideoView(c)
+                    frame.addView(vv, android.widget.FrameLayout.LayoutParams(-1, -1, android.view.Gravity.CENTER))
+                    val mc = android.widget.MediaController(c)
+                    mc.setAnchorView(frame)
+                    vv.setMediaController(mc)
+                    vv.setOnErrorListener { _, _, _ -> failed = true; true }
+                    vv.setOnPreparedListener { it.isLooping = false; vv.start() }
+                    vv.setVideoURI(android.net.Uri.fromFile(r.getOrThrow()))
+                    holder = vv
+                    frame
+                },
+            )
+        }
     }
 }

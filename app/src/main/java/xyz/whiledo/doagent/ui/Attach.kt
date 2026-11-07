@@ -18,7 +18,7 @@ import xyz.whiledo.doagent.core.Remote
 import xyz.whiledo.doagent.data.Attachment
 import java.io.File
 
-enum class FileKind { Image, Pdf, Archive, Text, Audio, Video, Other }
+enum class FileKind { Image, Svg, Pdf, Archive, Text, Audio, Video, Other }
 
 fun kindOf(name: String): FileKind {
     val n = name.lowercase()
@@ -26,10 +26,11 @@ fun kindOf(name: String): FileKind {
     return when {
         xyz.whiledo.doagent.core.Archive.isArchive(n) && ext != "docx" && ext != "xlsx" && ext != "pptx" && ext != "odt" && ext != "epub" -> FileKind.Archive
         ext in setOf("png", "jpg", "jpeg", "gif", "webp", "bmp", "heic", "heif") -> FileKind.Image
+        ext == "svg" -> FileKind.Svg
         ext == "pdf" -> FileKind.Pdf
         ext in setOf("mp3", "wav", "ogg", "m4a", "flac", "aac") -> FileKind.Audio
         ext in setOf("mp4", "mkv", "webm", "mov", "3gp") -> FileKind.Video
-        ext in setOf("txt", "md", "json", "yaml", "yml", "toml", "xml", "html", "htm", "css", "js", "mjs", "ts", "tsx", "jsx", "kt", "kts", "java", "py", "rb", "go", "rs", "c", "h", "cpp", "hpp", "cs", "sh", "bash", "zsh", "sql", "gradle", "properties", "conf", "ini", "cfg", "log", "csv", "tsv", "env", "gitignore", "lock", "svg", "dockerfile", "makefile", "") -> FileKind.Text
+        ext in setOf("txt", "md", "json", "yaml", "yml", "toml", "xml", "html", "htm", "css", "js", "mjs", "ts", "tsx", "jsx", "kt", "kts", "java", "py", "rb", "go", "rs", "c", "h", "cpp", "hpp", "cs", "sh", "bash", "zsh", "sql", "gradle", "properties", "conf", "ini", "cfg", "log", "csv", "tsv", "env", "gitignore", "lock", "dockerfile", "makefile", "") -> FileKind.Text
         else -> FileKind.Other
     }
 }
