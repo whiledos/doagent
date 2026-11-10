@@ -1,4 +1,4 @@
-﻿package xyz.whiledo.doagent.ui
+package xyz.whiledo.doagent.ui
 
 import android.content.ClipData
 import android.content.ClipboardManager

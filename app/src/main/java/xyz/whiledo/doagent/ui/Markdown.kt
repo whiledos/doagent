@@ -1,4 +1,4 @@
-﻿package xyz.whiledo.doagent.ui
+package xyz.whiledo.doagent.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -60,7 +60,7 @@ private fun parse(src: String): List<Block> {
                 out += Block.Code(lang, code.toString().trimEnd())
             }
             t.startsWith("#") -> { flush(); val lv = t.takeWhile { it == '#' }.length.coerceIn(1, 4); out += Block.Head(lv, t.drop(lv).trim()) }
-            Regex("^[-*+] .*").matches(t) -> { flush(); out += Block.Bullet(t.drop(2), "â€¢") }
+            Regex("^[-*+] .*").matches(t) -> { flush(); out += Block.Bullet(t.drop(2), "\u2022") }
             Regex("^\\d+[.)] .*").matches(t) -> { flush(); val n = t.takeWhile { it.isDigit() }; out += Block.Bullet(t.substringAfter(' '), "$n.") }
             t.startsWith(">") -> { flush(); out += Block.Quote(t.removePrefix(">").trim()) }
             t.isEmpty() -> flush()

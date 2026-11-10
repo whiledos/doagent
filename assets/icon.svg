@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="256" height="256">
   <title>DoAgent</title>
-  <rect width="108" height="108" rx="24" fill="#14181B"/>
-  <path d="M0 108 L108 40 L108 108 Z" fill="#1D2327" clip-path="inset(0 round 24px)"/>
+  <rect width="108" height="108" rx="24" fill="#000000"/>
+  <path d="M0 108 L108 40 L108 108 Z" fill="#111111" clip-path="inset(0 round 24px)"/>
   <g fill="none" stroke-linecap="round" stroke-linejoin="round">
     <path d="M74.48 40.66 A25 25 0 1 1 49.66 30.38" stroke="#7F9DB9" stroke-width="5.2"/>
     <path d="M43.76 26.26 L49.66 30.38 L45.54 36.28" stroke="#7F9DB9" stroke-width="5.2"/>

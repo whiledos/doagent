@@ -4,7 +4,7 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path android:fillColor="#14181B" android:pathData="M0,0h108v108h-108z" />
+    <path android:fillColor="#000000" android:pathData="M0,0h108v108h-108z" />
     <!-- faint layered corner, a nod to the Fluent depth of the UI -->
-    <path android:fillColor="#1D2327" android:pathData="M0,108 L108,40 L108,108 Z" />
+    <path android:fillColor="#111111" android:pathData="M0,108 L108,40 L108,108 Z" />
 </vector>

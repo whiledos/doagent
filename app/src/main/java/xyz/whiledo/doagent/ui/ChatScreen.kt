@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -20,6 +21,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.FolderZip
 import androidx.compose.material.icons.outlined.Image
@@ -125,89 +131,102 @@ fun ChatScreen() {
 
     if (viewing != null) { FileViewer(viewing!!, { viewing = null }); return }
 
+    val listState = rememberLazyListState()
+    var follow by remember { mutableStateOf(true) }
+    val atBottom = !listState.canScrollForward
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress to listState.canScrollForward }.collect { (scrolling, can) -> if (scrolling) follow = !can }
+    }
+    val last = conv.messages.lastOrNull()
+    val changesNow = if (st.running) emptyList() else changesSince(conv.messages)
+    LaunchedEffect(conv.messages.size, last?.text?.length, last?.tool?.output?.length, st.running, changesNow.size) {
+        if (follow && conv.messages.isNotEmpty()) listState.scrollToItem((listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0))
+    }
+    val copy = rememberCopy()
+
     Column(Modifier.fillMaxSize().background(c.background)) {
-        // ---- header ----
-        Column(Modifier.fillMaxWidth().background(c.layer1).statusBarsPadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    Modifier.weight(1f).clip(DoTheme.shapes.small).doClickable(pressScale = 0.99f) { sheet = "workspace" }.padding(horizontal = 6.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    DoIcon(Icons.Outlined.Folder, tint = c.accent)
-                    Column(Modifier.weight(1f)) {
-                        DoText(ws?.name ?: "Choose a folder", style = DoTheme.type.bodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        DoText(ws?.path ?: "No project yet", style = DoTheme.type.caption, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+        // ---- header: avatar, name, status ----
+        Column(Modifier.fillMaxWidth().background(c.background).statusBarsPadding()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AgentAvatar(agent.name, 40.dp, running = st.running, dot = true)
+                Column(Modifier.weight(1f).clip(DoTheme.shapes.small).doClickable(pressScale = 0.99f) { sheet = "model" }) {
+                    DoText(agent.name, style = DoTheme.type.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    DoText(if (st.running) "working…" else "$modelName · $modeLabel", style = DoTheme.type.footnote, color = if (st.running) c.accent else c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 DoIconButton(Icons.Outlined.History, { sheet = "history" })
                 DoIconButton(Icons.Outlined.NoteAdd, { Chat.newConversation() }, enabled = !st.running)
             }
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 4.dp),
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
-                DoChip("${agent.name} · $modelName", { sheet = "model" }, icon = Icons.Outlined.AutoAwesome, trailing = Icons.Outlined.ExpandMore, selected = true)
+                DoChip(ws?.name ?: "Choose a folder", { sheet = "workspace" }, icon = Icons.Outlined.Folder, trailing = Icons.Outlined.ExpandMore)
+                DoChip(modelName, { sheet = "model" }, icon = Icons.Outlined.AutoAwesome, trailing = Icons.Outlined.ExpandMore)
                 DoChip(modeLabel, { sheet = "mode" }, icon = Icons.Outlined.Shield, trailing = Icons.Outlined.ExpandMore)
-            }
-            Row(
-                Modifier.fillMaxWidth().doClickable(pressScale = 1f) { sheet = "limits" }.padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
                 val window = if (conv.ctxWindow > 0) conv.ctxWindow else Models.contextFor(conv.agentId, conv.modelId)
                 val frac = if (window > 0) (conv.ctxUsed.toFloat() / window).coerceIn(0f, 1f) else 0f
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    DoRing(frac, size = 18.dp, color = if (frac > 0.85f) c.danger else if (frac > 0.65f) c.warning else c.accent)
-                    DoText("${fmtTokens(conv.ctxUsed)} / ${fmtTokens(window)}", style = DoTheme.type.caption, color = c.textSecondary)
+                Row(
+                    Modifier.height(30.dp).clip(DoTheme.shapes.pill).border(1.dp, c.stroke, DoTheme.shapes.pill).doClickable(pressScale = 0.98f) { sheet = "limits" }.padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    DoRing(frac, size = 14.dp, strokeWidth = 2.dp, color = if (frac > 0.85f) c.danger else if (frac > 0.65f) c.warning else c.accent)
+                    DoText("${fmtTokens(conv.ctxUsed)}/${fmtTokens(window)}", style = DoTheme.type.footnote)
+                    agentLimits.forEach { l ->
+                        DoText("${l.label} ${l.usedPercent.toInt()}%", style = DoTheme.type.footnote, color = if (l.usedPercent >= 90) c.danger else if (l.usedPercent >= 70) c.warning else c.textSecondary)
+                    }
                 }
-                agentLimits.forEach { l ->
-                    DoText("${l.label} ${l.usedPercent.toInt()}%", style = DoTheme.type.caption, color = if (l.usedPercent >= 90) c.danger else if (l.usedPercent >= 70) c.warning else c.textSecondary)
-                }
-                Box(Modifier.weight(1f))
-                if (conv.costUsd > 0.0) DoText("$" + "%.2f".format(conv.costUsd), style = DoTheme.type.caption, color = c.textTertiary)
             }
             DoDivider()
         }
 
         // ---- messages ----
-        val listState = rememberLazyListState()
-        val last = conv.messages.lastOrNull()
-        LaunchedEffect(conv.messages.size, last?.text?.length, last?.tool?.output?.length) {
-            if (conv.messages.isNotEmpty()) listState.scrollToItem(conv.messages.lastIndex)
-        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (conv.messages.isEmpty()) EmptyChat(agent.name) { input = it }
-            else LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(conv.messages, key = { it.id }) { m -> MessageView(m, agent.name, lastPlanId, workdirPath) { viewing = it } }
-                val changes = if (st.running) emptyList() else changesSince(conv.messages)
-                if (changes.isNotEmpty()) item("changes") { ChangesSummary(changes, workdirPath) { viewing = it } }
-                if (st.running) item("working") {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        DoSpinner(size = 16.dp)
-                        DoText("Working", style = DoTheme.type.footnote, color = c.textSecondary)
+            else LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                itemsIndexed(conv.messages, key = { _, m -> m.id }) { i, m ->
+                    MessageView(m, conv.messages.getOrNull(i - 1), conv.messages.getOrNull(i + 1), agent.name, lastPlanId, workdirPath, copy) { viewing = it }
+                }
+                if (changesNow.isNotEmpty()) item("changes") { Box(Modifier.padding(start = 42.dp, top = 8.dp)) { ChangesSummary(changesNow, workdirPath) { viewing = it } } }
+                if (st.running && last?.role != "assistant") item("typing") {
+                    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AgentAvatar(agent.name, 32.dp)
+                        TypingBubble()
                     }
                 }
             }
+            if (!atBottom && conv.messages.isNotEmpty()) Box(
+                Modifier.align(Alignment.BottomEnd).padding(14.dp).size(40.dp).clip(DoTheme.shapes.pill).background(c.layer3).border(1.dp, c.strokeStrong, DoTheme.shapes.pill)
+                    .doClickable(pressScale = 0.94f) { follow = true; scope.launch { listState.scrollToItem((listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)) } },
+                contentAlignment = Alignment.Center,
+            ) { DoIcon(Icons.Outlined.KeyboardArrowDown, tint = c.text) }
         }
 
-        // ---- composer ----
-        Column(Modifier.fillMaxWidth().background(c.layer1).padding(10.dp)) {
-            if (pending.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                pending.forEachIndexed { i, f -> PendingChip(f) { PendingFiles.files.value = PendingFiles.files.value.filterIndexed { j, _ -> j != i } } }
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DoIconButton(Icons.Outlined.AttachFile, pickFiles, size = 42.dp, enabled = ws != null && !st.running)
-                DoTextField(
-                    input, { input = it }, Modifier.weight(1f),
-                    placeholder = if (ws == null) "Pick a folder first" else "Ask ${agent.name}…",
-                    singleLine = false, minLines = 1, maxLines = 6,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
-                )
-                if (st.running) DoIconButton(Icons.Outlined.Stop, { Chat.stop() }, filled = true, size = 42.dp)
-                else DoIconButton(Icons.Outlined.ArrowUpward, { val t = input; val fs = pending; input = ""; PendingFiles.files.value = emptyList(); Chat.send(t, files = fs) }, filled = true, size = 42.dp, enabled = (input.isNotBlank() || pending.isNotEmpty()) && ws != null)
+        // ---- composer: attach, pill field, round send ----
+        Column(Modifier.fillMaxWidth().background(c.background)) {
+            DoDivider()
+            Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)) {
+                if (pending.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pending.forEachIndexed { i, f -> PendingChip(f) { PendingFiles.files.value = PendingFiles.files.value.filterIndexed { j, _ -> j != i } } }
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.size(44.dp).clip(DoTheme.shapes.pill).background(c.layer2).border(1.dp, c.stroke, DoTheme.shapes.pill).doClickable(enabled = ws != null && !st.running, pressScale = 0.94f) { pickFiles() }, contentAlignment = Alignment.Center) {
+                        DoIcon(Icons.Outlined.AttachFile, tint = c.textSecondary)
+                    }
+                    DoTextField(
+                        input, { input = it }, Modifier.weight(1f),
+                        placeholder = if (ws == null) "Pick a folder first" else "Message ${agent.name}",
+                        singleLine = false, minLines = 1, maxLines = 6,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
+                    )
+                    if (st.running) Box(Modifier.size(44.dp).clip(DoTheme.shapes.pill).background(c.layer4).border(1.dp, c.strokeStrong, DoTheme.shapes.pill).doClickable(pressScale = 0.94f) { Chat.stop() }, contentAlignment = Alignment.Center) {
+                        DoIcon(Icons.Outlined.Stop, tint = c.text)
+                    }
+                    else DoIconButton(Icons.Outlined.ArrowUpward, { val t = input; val fs = pending; input = ""; PendingFiles.files.value = emptyList(); follow = true; Chat.send(t, files = fs) }, filled = true, size = 44.dp, round = true, enabled = (input.isNotBlank() || pending.isNotEmpty()) && ws != null)
+                }
             }
         }
     }
-
     when (sheet) {
         "model" -> ModelPicker(onDismiss = { sheet = null })
         "mode" -> DoSheet({ sheet = null }, title = "How much freedom?") {
@@ -236,8 +255,8 @@ fun ChatScreen() {
 private fun EmptyChat(agentName: String, onPick: (String) -> Unit) {
     val c = DoTheme.colors
     Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        DoIcon(Icons.Outlined.AutoAwesome, tint = c.accent, size = 36.dp)
-        DoText("What should we build?", style = DoTheme.type.title, modifier = Modifier.padding(top = 12.dp))
+        AgentAvatar(agentName, 64.dp, dot = true)
+        DoText("What should we build?", style = DoTheme.type.title, modifier = Modifier.padding(top = 16.dp))
         DoText("$agentName is ready in your project folder.", color = c.textSecondary, modifier = Modifier.padding(top = 4.dp, bottom = 16.dp))
         Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             listOf("Explain this project", "Find and fix bugs", "Write tests for the main module", "Update the README").forEach { s ->
@@ -256,47 +275,106 @@ private fun toolIcon(name: String): ImageVector = when (name.lowercase()) {
     else -> Icons.Outlined.Build
 }
 
+private fun dayLabel(ts: Long): String {
+    val now = java.util.Calendar.getInstance()
+    val c = java.util.Calendar.getInstance().apply { timeInMillis = ts }
+    fun same(a: java.util.Calendar, b: java.util.Calendar) = a.get(java.util.Calendar.YEAR) == b.get(java.util.Calendar.YEAR) && a.get(java.util.Calendar.DAY_OF_YEAR) == b.get(java.util.Calendar.DAY_OF_YEAR)
+    if (same(now, c)) return "Today"
+    now.add(java.util.Calendar.DAY_OF_YEAR, -1)
+    if (same(now, c)) return "Yesterday"
+    return java.text.SimpleDateFormat("d MMM", java.util.Locale.getDefault()).format(java.util.Date(ts))
+}
+
+private fun sameDay(a: Long, b: Long): Boolean {
+    val x = java.util.Calendar.getInstance().apply { timeInMillis = a }
+    val y = java.util.Calendar.getInstance().apply { timeInMillis = b }
+    return x.get(java.util.Calendar.YEAR) == y.get(java.util.Calendar.YEAR) && x.get(java.util.Calendar.DAY_OF_YEAR) == y.get(java.util.Calendar.DAY_OF_YEAR)
+}
+
+private fun clock(ts: Long): String = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(ts))
+
 @Composable
-private fun MessageView(m: ChatMessage, agentName: String, latestPlanId: String?, workdir: String, onOpenFile: (String) -> Unit) {
+fun AgentAvatar(name: String, size: androidx.compose.ui.unit.Dp, running: Boolean = false, dot: Boolean = false) {
     val c = DoTheme.colors
-    when (m.role) {
-        "user" -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            DoText("You", style = DoTheme.type.caption, color = c.textSecondary)
-            Column(Modifier.fillMaxWidth().clip(DoTheme.shapes.medium).background(c.layer3).border(1.dp, c.stroke, DoTheme.shapes.medium).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                DoText(m.text)
-                if (m.attachments.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    m.attachments.forEach { a ->
-                        DoChip(a.name, { if (a.path.isNotBlank()) onOpenFile(a.path) }, icon = when (kindOf(a.name)) { FileKind.Image -> Icons.Outlined.Image; FileKind.Archive -> Icons.Outlined.FolderZip; else -> Icons.Outlined.AttachFile })
-                    }
-                }
-            }
+    Box(Modifier.size(size)) {
+        Box(Modifier.fillMaxSize().clip(DoTheme.shapes.pill).background(c.layer3).border(1.dp, c.strokeStrong, DoTheme.shapes.pill), contentAlignment = Alignment.Center) {
+            DoText(name.take(1).uppercase(), style = if (size >= 36.dp) DoTheme.type.subtitle else DoTheme.type.bodyStrong)
         }
-        "assistant" -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                DoIcon(Icons.Outlined.AutoAwesome, tint = c.accent, size = 14.dp)
-                DoText(agentName, style = DoTheme.type.caption, color = c.textSecondary)
-            }
-            Markdown(m.text)
-        }
-        "tool" -> m.tool?.let { ToolMessage(it, m.id, latestPlanId, workdir, onOpenFile) }
-        "approval" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            m.denials.forEachIndexed { i, d ->
-                if (!d.handled) DoInfoBar(
-                    "Agent wants to use ${d.toolName}", kind = DoInfoKind.Warning,
-                    body = { DoText(d.summary, style = DoTheme.type.monoSmall, maxLines = 6, overflow = TextOverflow.Ellipsis) },
-                    actions = {
-                        DoButton("Allow once", { Chat.approve(m.id, i, false) }, kind = DoButtonKind.Primary, compact = true)
-                        DoButton("Always", { Chat.approve(m.id, i, true) }, compact = true)
-                        DoButton("Deny", { Chat.deny(m.id, i) }, kind = DoButtonKind.Subtle, compact = true)
-                    },
-                )
-            }
-        }
-        "error" -> DoInfoBar("Something went wrong", message = m.text.take(900), kind = DoInfoKind.Error)
-        else -> DoText(m.text, style = DoTheme.type.footnote, color = c.textTertiary)
+        if (dot) Box(Modifier.align(Alignment.BottomEnd).size(12.dp).clip(DoTheme.shapes.pill).background(if (running) c.accent else c.success).border(2.dp, c.background, DoTheme.shapes.pill))
     }
 }
 
+@Composable
+private fun TypingBubble() {
+    val c = DoTheme.colors
+    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "typing")
+    Row(Modifier.clip(DoTheme.shapes.bubbleAgent).background(c.bubbleAgent).border(1.dp, c.stroke, DoTheme.shapes.bubbleAgent).padding(horizontal = 14.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        repeat(3) { i ->
+            val a by t.animateFloat(0.25f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(600, delayMillis = i * 160), androidx.compose.animation.core.RepeatMode.Reverse), label = "d$i")
+            Box(Modifier.size(7.dp).clip(DoTheme.shapes.pill).background(c.textSecondary.copy(alpha = a)))
+        }
+    }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun MessageView(
+    m: ChatMessage, prev: ChatMessage?, next: ChatMessage?, agentName: String, latestPlanId: String?, workdir: String,
+    copy: (String) -> Unit, onOpenFile: (String) -> Unit,
+) {
+    val c = DoTheme.colors
+    val indent = 42.dp
+    Column(Modifier.fillMaxWidth()) {
+        if (prev == null || !sameDay(prev.ts, m.ts)) Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+            DoText(dayLabel(m.ts), style = DoTheme.type.caption, color = c.textTertiary)
+        }
+        val startsGroup = prev == null || prev.role != m.role || !sameDay(prev.ts, m.ts)
+        val endsGroup = next == null || next.role != m.role
+        when (m.role) {
+            "user" -> Column(Modifier.fillMaxWidth().padding(top = if (startsGroup) 8.dp else 0.dp), horizontalAlignment = Alignment.End) {
+                Column(
+                    Modifier.widthIn(max = 310.dp).clip(DoTheme.shapes.bubbleUser).background(c.bubbleUser)
+                        .combinedClickable(onClick = {}, onLongClick = { copy(m.text) }).padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    DoText(m.text, color = c.onBubbleUser)
+                    if (m.attachments.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        m.attachments.forEach { a ->
+                            DoChip(a.name, { if (a.path.isNotBlank()) onOpenFile(a.path) }, icon = when (kindOf(a.name)) { FileKind.Image -> Icons.Outlined.Image; FileKind.Archive -> Icons.Outlined.FolderZip; else -> Icons.Outlined.AttachFile })
+                        }
+                    }
+                }
+                if (endsGroup) DoText(clock(m.ts), style = DoTheme.type.caption, color = c.textTertiary, modifier = Modifier.padding(top = 3.dp, end = 4.dp))
+            }
+            "assistant" -> Row(Modifier.fillMaxWidth().padding(top = if (startsGroup) 8.dp else 0.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+                if (startsGroup) AgentAvatar(agentName, 32.dp) else Box(Modifier.size(32.dp))
+                Column(Modifier.weight(1f, fill = false), horizontalAlignment = Alignment.Start) {
+                    Box(
+                        Modifier.clip(DoTheme.shapes.bubbleAgent).background(c.bubbleAgent).border(1.dp, c.stroke, DoTheme.shapes.bubbleAgent)
+                            .combinedClickable(onClick = {}, onLongClick = { copy(m.text) }).padding(horizontal = 14.dp, vertical = 10.dp),
+                    ) { Markdown(m.text) }
+                    if (endsGroup) DoText(agentName + "  ·  " + clock(m.ts), style = DoTheme.type.caption, color = c.textTertiary, modifier = Modifier.padding(top = 3.dp, start = 4.dp))
+                }
+            }
+            "tool" -> m.tool?.let { Box(Modifier.padding(start = indent, top = 2.dp)) { ToolMessage(it, m.id, latestPlanId, workdir, onOpenFile) } }
+            "approval" -> Column(Modifier.padding(start = indent, top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                m.denials.forEachIndexed { i, d ->
+                    if (!d.handled) DoInfoBar(
+                        "Agent wants to use ${d.toolName}", kind = DoInfoKind.Warning,
+                        body = { DoText(d.summary, style = DoTheme.type.monoSmall, maxLines = 6, overflow = TextOverflow.Ellipsis) },
+                        actions = {
+                            DoButton("Allow once", { Chat.approve(m.id, i, false) }, kind = DoButtonKind.Primary, compact = true)
+                            DoButton("Always", { Chat.approve(m.id, i, true) }, compact = true)
+                            DoButton("Deny", { Chat.deny(m.id, i) }, kind = DoButtonKind.Subtle, compact = true)
+                        },
+                    )
+                }
+            }
+            "error" -> Box(Modifier.padding(start = indent, top = 4.dp)) { DoInfoBar("Something went wrong", message = m.text.take(900), kind = DoInfoKind.Error) }
+            else -> Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) { DoText(m.text, style = DoTheme.type.footnote, color = c.textTertiary) }
+        }
+    }
+}
 @Composable
 private fun ToolCard(t: ToolCall) {
     val c = DoTheme.colors

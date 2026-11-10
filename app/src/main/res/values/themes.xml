@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="do_bg">#FF14181B</color>
+    <color name="do_bg">#FF000000</color>
     <style name="Theme.DoAgent" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/do_bg</item>
         <item name="android:colorBackground">@color/do_bg</item>
